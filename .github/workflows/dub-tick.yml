@@ -1,0 +1,21 @@
+# The external heartbeat. A sleeping Sprite can't run its own timers, so every 30 minutes
+# this wakes it with POST /tick, and the Department notices whether Management has gone quiet.
+name: DUB heartbeat
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Wake the Department
+        env:
+          DUB_URL: ${{ secrets.DUB_URL }}
+          DUB_TICK_KEY: ${{ secrets.DUB_TICK_KEY }}
+        run: |
+          curl -fsS --retry 3 --retry-delay 10 --max-time 90 \
+            -X POST -H "X-DUB-Key: $DUB_TICK_KEY" "$DUB_URL/tick"
