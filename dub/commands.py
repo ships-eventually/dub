@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple, Union
 
-from . import admin, approvals, clock, db, intake, persona, protocol, registry
+from . import admin, approvals, clerk, clock, db, intake, persona, protocol, registry
 from .app import Context
 
 _DURATION_WORDS = {"minute": "m", "minutes": "m", "min": "m", "hour": "h", "hours": "h", "hr": "h",
@@ -72,7 +72,12 @@ def execute(ctx: Context, text: str) -> Optional[str]:
     if cmd is None:
         case_id, _ = registry.open_case(ctx.conn, now, kind="owner_request", origin="owner", actor="owner",
                                         title=text.strip()[:200])
-        return persona.unknown_ack(case_id)
+        reply = clerk.answer(ctx, text, case_id)
+        if reply is None:  # Treasury refused or the model failed: the application waits
+            return persona.unknown_ack(case_id)
+        registry.update_case(ctx.conn, case_id, status="resolved", resolved_at=clock.iso(ctx.now()),
+                             summary="Answered by the Clerk.")
+        return persona.clerk_reply(case_id, reply)
     if cmd.name == "checkin":
         return protocol.check_in(ctx)
     if cmd.name == "away":

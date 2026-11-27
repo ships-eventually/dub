@@ -175,6 +175,10 @@ def clock_advanced(now: datetime) -> str:
     return f"_The Department's calendar has been advanced to {date(now)}._"
 
 
+def clerk_reply(case_id: str, text: str) -> str:
+    return f"*REPLY FROM THE CLERK* \u2014 case {case_id}\n{text}"
+
+
 def unknown_ack(case_id: str) -> str:
     return application_received(case_id)
 

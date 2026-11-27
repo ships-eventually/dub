@@ -114,12 +114,22 @@ def test_messages_are_processed_once(ctx):
     assert len(ctx.gw.slack.posted) == n
 
 
-def test_unknown_message_becomes_a_case(ctx):
+def test_unknown_message_becomes_a_case_answered_by_the_clerk(ctx):
     admin.init(ctx)
     say(ctx, "can you also fix my printer")
-    assert ctx.gw.slack.posted[-1].startswith("*APPLICATION RECEIVED.*")
+    assert ctx.gw.slack.posted[-1].startswith("*REPLY FROM THE CLERK*")
     rows = registry.list_cases(ctx.conn, kind="owner_request")
     assert rows[0]["title"] == "can you also fix my printer" and rows[0]["origin"] == "owner"
+    assert rows[0]["status"] == "resolved"
+
+
+def test_unfunded_clerk_falls_back_to_application_received(ctx):
+    from dub import db
+    admin.init(ctx)
+    db.set_state(ctx.conn, "budget_usd", "0")
+    say(ctx, "can you also fix my printer")
+    assert ctx.gw.slack.posted[-1].startswith("*APPLICATION RECEIVED.*")
+    assert registry.list_cases(ctx.conn, kind="owner_request")[0]["status"] == "open"
 
 
 def test_bad_instruction_does_not_stop_the_department(ctx):
