@@ -1,0 +1,91 @@
+"""HTTP face of the Department, on port 8080 (the Sprite URL routes there).
+
+  GET  /        read-only "Registry of the Department" page (database only, no gateway calls)
+  GET  /health  liveness
+  POST /tick    run engine.tick(); requires header X-DUB-Key: $DUB_TICK_KEY
+
+Registered as a Sprite service, so an inbound request (e.g. the GitHub Actions
+heartbeat) starts it after a cold wake.
+"""
+
+from __future__ import annotations
+
+import hmac
+import html
+import json
+import threading
+from typing import Optional
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
+
+from . import admin, db, engine
+from .app import Context, build
+from .config import Config
+
+app = FastAPI(title="Department of Unfinished Business", docs_url=None, redoc_url=None)
+_lock = threading.Lock()
+_ctx: Optional[Context] = None
+
+
+def context() -> Context:
+    global _ctx
+    if _ctx is None:
+        cfg = Config.from_env()
+        conn = db.connect(cfg.db_path)
+        # The gateway is resolved lazily by build(); a status page view never needs it.
+        _ctx = build(cfg, conn=conn)
+    return _ctx
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+@app.post("/tick")
+def tick(x_dub_key: str = Header(default="")) -> dict:
+    ctx = context()
+    if not ctx.cfg.tick_key or not hmac.compare_digest(x_dub_key, ctx.cfg.tick_key):
+        raise HTTPException(status_code=401, detail="The Department does not recognise this authority.")
+    with _lock:
+        r = engine.tick(ctx)
+    return {"messages": r.messages, "lapsed": r.lapsed, "triaged": r.triaged, "protocol": r.protocol}
+
+
+@app.get("/", response_class=HTMLResponse)
+def registry_page() -> str:
+    ctx = context()
+    with _lock:
+        status = html.escape(admin.status_text(ctx).replace("*", ""))
+        events = ctx.conn.execute("SELECT ts, case_id, actor, kind, detail FROM events ORDER BY id DESC LIMIT 20").fetchall()
+    rows = "".join(
+        f"<tr><td>{html.escape(e['ts'])}</td><td>{html.escape(e['case_id'] or '')}</td>"
+        f"<td>{html.escape(e['actor'])}</td><td>{html.escape(e['kind'])}</td>"
+        f"<td><code>{html.escape(_short(e['detail']))}</code></td></tr>" for e in events)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registry of the Department of Unfinished Business</title>
+<style>
+ body{{font:15px/1.5 Georgia,serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#222;background:#fbfaf6}}
+ h1{{font-size:1.4rem;border-bottom:3px double #222;padding-bottom:.4rem;letter-spacing:.02em}}
+ pre{{background:#fff;border:1px solid #ccc;padding:1rem;white-space:pre-wrap}}
+ table{{border-collapse:collapse;width:100%;font-size:13px}} td{{border-top:1px solid #ddd;padding:.3rem .4rem;vertical-align:top}}
+ code{{font-size:12px;color:#555}}
+</style></head><body>
+<h1>Registry of the Department of Unfinished Business</h1>
+<pre>{status}</pre>
+<h2 style="font-size:1.1rem">Permanent register — last 20 entries</h2>
+<table>{rows}</table>
+<p style="font-size:12px;color:#777">This register is maintained by the Department. Members of the public may not file matters here.</p>
+</body></html>"""
+
+
+def _short(detail: Optional[str]) -> str:
+    if not detail:
+        return ""
+    try:
+        text = json.dumps(json.loads(detail), ensure_ascii=False)
+    except ValueError:
+        text = detail
+    return text if len(text) <= 160 else text[:157] + "..."

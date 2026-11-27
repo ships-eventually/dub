@@ -1,0 +1,205 @@
+{
+ "login": "ships-eventually",
+ "repos": {
+  "ships-eventually/loadshedding-notifier": {
+   "last_commit": "2026-08-30T21:58:00Z",
+   "pushed_at": "2026-11-26T13:53:41Z",
+   "issues": [
+    {
+     "number": 1,
+     "title": "Bump requests from 2.28.2 to 2.32.3",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/pull/1",
+     "pull_request": {},
+     "comments": []
+    },
+    {
+     "number": 2,
+     "title": "API key is pasted in the README",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/issues/2",
+     "comments": []
+    },
+    {
+     "number": 3,
+     "title": "Notifications at 3am for areas that aren't mine",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/issues/3",
+     "comments": []
+    },
+    {
+     "number": 4,
+     "title": "Support Stage 8",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/issues/4",
+     "comments": []
+    },
+    {
+     "number": 5,
+     "title": "Rewrite in Rust?",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/issues/5",
+     "comments": []
+    },
+    {
+     "number": 6,
+     "title": "Add dark mode",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/issues/6",
+     "comments": []
+    },
+    {
+     "number": 7,
+     "title": "Typo in README: 'scheduel'",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/loadshedding-notifier/issues/7",
+     "comments": []
+    }
+   ]
+  },
+  "ships-eventually/braai-planner": {
+   "last_commit": "2026-05-17T19:47:00Z",
+   "pushed_at": "2026-11-26T13:54:05Z",
+   "issues": [
+    {
+     "number": 1,
+     "title": "Returns NaN when there are zero guests",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/braai-planner/issues/1",
+     "comments": []
+    },
+    {
+     "number": 2,
+     "title": "Vegetarians are counted as 400g of chops",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/braai-planner/issues/2",
+     "comments": []
+    },
+    {
+     "number": 3,
+     "title": "Node 16 is end-of-life",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/braai-planner/issues/3",
+     "comments": []
+    },
+    {
+     "number": 4,
+     "title": "Add boerewors in metres as a unit",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/braai-planner/issues/4",
+     "comments": []
+    },
+    {
+     "number": 5,
+     "title": "Can it also plan the potjie?",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/braai-planner/issues/5",
+     "comments": []
+    }
+   ]
+  },
+  "ships-eventually/budget-tracker": {
+   "last_commit": "2026-09-28T20:03:00Z",
+   "pushed_at": "2026-11-26T13:54:22Z",
+   "issues": [
+    {
+     "number": 1,
+     "title": "Crashes on bank CSV exports (KeyError: 'Description')",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/budget-tracker/issues/1",
+     "comments": []
+    },
+    {
+     "number": 2,
+     "title": "Categories are hardcoded",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/budget-tracker/issues/2",
+     "comments": []
+    },
+    {
+     "number": 3,
+     "title": "Add crypto support",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/budget-tracker/issues/3",
+     "comments": []
+    },
+    {
+     "number": 4,
+     "title": "Should this be a startup?",
+     "body": "",
+     "state": "open",
+     "user": {
+      "login": "ships-eventually"
+     },
+     "html_url": "https://github.com/ships-eventually/budget-tracker/issues/4",
+     "comments": []
+    }
+   ]
+  },
+  "ships-eventually/dub-registry": {
+   "last_commit": "2026-11-26T13:54:37Z",
+   "pushed_at": "2026-11-26T13:54:37Z",
+   "issues": []
+  }
+ }
+}

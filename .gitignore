@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+dub-data/
+*.db
+.pytest_cache/
+# private working notes (account names, IDs)
+M0.md
