@@ -36,6 +36,12 @@ class GatewayError(Exception):
     """A connector call failed."""
 
 
+class SlackRateLimited(GatewayError):
+    def __init__(self, retry_after: float):
+        super().__init__(f"Slack rate limited; retry after {retry_after:g}s")
+        self.retry_after = retry_after
+
+
 # (method, path regex). {repo} is replaced by an owner/name pattern and checked against
 # the allowlist separately.
 _REPO = r"/repos/(?P<owner>[\w.-]+)/(?P<name>[\w.-]+)"
@@ -134,12 +140,17 @@ class Slack:
             raise PolicyError("The Department only corresponds with Management in #dub")
         data = self._request(method, payload)
         if not data.get("ok"):
+            if data.get("error") == "ratelimited":
+                raise SlackRateLimited(float(data.get("_retry_after") or 60))
             raise GatewayError(f"Slack {method} failed: {data.get('error')}")
         return data
 
     def _request(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         r = self._http.post(f"{self.base_url}/{method}", json=payload)
-        return r.json()
+        data = r.json()
+        if r.headers.get("retry-after"):
+            data["_retry_after"] = r.headers["retry-after"]
+        return data
 
 
 class Gateway:
@@ -265,6 +276,8 @@ class FakeSlack(Slack):
     def __init__(self, channel: str, save_path: Optional[Path] = None):
         super().__init__("https://fake.slack", channel)
         self.save_path = save_path
+        self.ratelimit_next = 0  # test hook: refuse the next N history reads
+        self.history_calls = 0
         self.messages: List[Dict[str, Any]] = []
         if save_path and save_path.exists():
             self.messages = json.loads(save_path.read_text())
@@ -290,6 +303,10 @@ class FakeSlack(Slack):
         if method == "chat.postMessage":
             return {"ok": True, "ts": self._append({"text": payload["text"], "bot_id": "BDUB"})}
         if method == "conversations.history":
+            self.history_calls += 1
+            if self.ratelimit_next > 0:
+                self.ratelimit_next -= 1
+                return {"ok": False, "error": "ratelimited", "_retry_after": "60"}
             oldest = float(payload.get("oldest") or 0)
             msgs = [m for m in self.messages if float(m["ts"]) > oldest]
             return {"ok": True, "messages": list(reversed(msgs))}

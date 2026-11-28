@@ -26,8 +26,10 @@ The Department runs on a $0.03 operating budget. Every model call is costed from
 ## Why a Sprite
 
 - **It remembers.** Cases, approvals, the ledger and the permanent event register live in SQLite on the Sprite's persistent disk. Let it sleep for a week and every case number is still there.
-- **No secrets on the box.** GitHub, Slack and Anthropic are all **Sprites Connectors**. Calls go through `https://api.sprites.dev/v1/gateway/...`, and the gateway attaches the credential. The Sprite never holds an API key.
-- **Wakes on demand.** The web server is a Sprite *service* (`sprite-env services create … --http-port 8080`). A GitHub Actions heartbeat `POST`s `/tick` every 30 minutes, which wakes the Sprite so the Department can notice that you've gone quiet.
+- **No credentials on the box.** GitHub, Slack and Anthropic are all **Sprites Connectors**. Calls go through `https://api.sprites.dev/v1/gateway/...`, and the gateway attaches the credential. The Sprite never holds an API key. The only secrets on it are the `/tick` key and the Slack signing secret, and both only *verify* incoming requests.
+- **Wakes on demand.** The web server is a Sprite *service* (`sprite-env services create … --http-port 8080`). Each message you type in `#dub` is pushed by Slack's Events API to `/slack/events`, which wakes the Sprite. The reply arrives in a few seconds. A GitHub Actions heartbeat `POST`s `/tick` every 30 minutes, so the Department notices when you've gone quiet.
+- **Stays awake while it works.** Slack wants an answer within 3 seconds, so the Department acknowledges at once and works afterwards. While it does, it holds the Sprite awake through the Sprite's Tasks API (`/.sprite/api.sock`). Without that, the Sprite paused mid-reply. We found this in rehearsal.
+- **Why not poll Slack?** Fly's shared Slack bot gets a small read allowance, so polling `conversations.history` gets `ratelimited` (`retry-after: 60`). Events are push-based and cost no reads. Polling remains as a fallback that honours `retry-after`.
 
 ## Architecture
 
@@ -35,10 +37,11 @@ The Department runs on a $0.03 operating budget. Every model call is costed from
             Management (you)
    Slack #dub  ·  status page  ·  CLI (dev)
         │                 │
+        │ Slack Events API ── POST /slack/events (signed, wakes the Sprite)
         │      GitHub Actions cron ── POST /tick (X-DUB-Key)
         ▼                 ▼
  ┌──────────────── Sprite "dub" ────────────────┐
- │ FastAPI :8080   /  /health  /tick            │
+ │ FastAPI :8080  /  /health  /tick  /slack/events │
  │ engine.tick() — the one loop that does work  │
  │   commands · approvals · triage · protocol   │
  │   registry (cases) · treasury (ledger)       │
@@ -71,9 +74,10 @@ cp .env.example .env              # repos, registry repo, Slack channel + owner 
 python scripts/smoke.py           # checks every connector from inside the Sprite
 python -m dub init                # founding message
 python -m dub audit               # take custody
-python -m dub watch               # demo mode: answer Slack within seconds
 sprite-env services create dub --cmd $PWD/.venv/bin/python --args "-m,dub,serve" --dir $PWD --http-port 8080
 ```
+
+For instant replies, create a small Slack app ("DUB Inbox", scope `channels:history`, bot event `message.channels`). Point its Event Subscriptions at `https://<sprite-url>/slack/events`, put its signing secret in `DUB_SLACK_SIGNING_SECRET`, and invite it to `#dub`. Replies still go out through the Fly connector.
 
 Offline, with fakes for GitHub, Slack and the model: `DUB_FAKE=1 python -m dub …`, or `pytest`.
 

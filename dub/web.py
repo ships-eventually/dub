@@ -3,6 +3,10 @@
   GET  /        read-only "Registry of the Department" page (database only, no gateway calls)
   GET  /health  liveness
   POST /tick    run engine.tick(); requires header X-DUB-Key: $DUB_TICK_KEY
+  POST /slack/events
+                Slack Events API (the "DUB Inbox" app). Slack pushes each #dub message here,
+                which wakes the Sprite; we verify the signature, queue the message, answer
+                200 at once (Slack allows 3 s), then tick in the background.
 
 Registered as a Sprite service, so an inbound request (e.g. the GitHub Actions
 heartbeat) starts it after a cold wake.
@@ -10,16 +14,18 @@ heartbeat) starts it after a cold wake.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import html
 import json
 import threading
+import time
 from typing import Optional
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import admin, db, engine
+from . import admin, commands, db, engine, sprite
 from .app import Context, build
 from .config import Config
 
@@ -48,9 +54,51 @@ def tick(x_dub_key: str = Header(default="")) -> dict:
     ctx = context()
     if not ctx.cfg.tick_key or not hmac.compare_digest(x_dub_key, ctx.cfg.tick_key):
         raise HTTPException(status_code=401, detail="The Department does not recognise this authority.")
-    with _lock:
+    with sprite.keep_awake("dub-heartbeat"), _lock:
         r = engine.tick(ctx)
     return {"messages": r.messages, "lapsed": r.lapsed, "triaged": r.triaged, "protocol": r.protocol}
+
+
+def verify_slack(secret: str, timestamp: str, body: bytes, signature: str, now: Optional[float] = None) -> bool:
+    """Slack request signing v0: HMAC-SHA256 over 'v0:{timestamp}:{body}', max 5 minutes old."""
+    if not (secret and timestamp and signature):
+        return False
+    try:
+        if abs((now or time.time()) - int(timestamp)) > 300:
+            return False
+    except ValueError:
+        return False
+    base = b"v0:" + timestamp.encode() + b":" + body
+    expected = "v0=" + hmac.new(secret.encode(), base, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+
+def _tick_from_event() -> None:
+    ctx = context()
+    with sprite.keep_awake("dub-slack-event"), _lock:
+        engine.tick(ctx, poll=False)
+
+
+@app.post("/slack/events")
+async def slack_events(request: Request, background: BackgroundTasks,
+                       x_slack_request_timestamp: str = Header(default=""),
+                       x_slack_signature: str = Header(default="")) -> dict:
+    ctx = context()
+    body = await request.body()
+    if not verify_slack(ctx.cfg.slack_signing_secret, x_slack_request_timestamp, body, x_slack_signature):
+        raise HTTPException(status_code=401, detail="Signature not recognised by the Department.")
+    payload = json.loads(body)
+    if payload.get("type") == "url_verification":
+        return {"challenge": payload.get("challenge")}
+    event = payload.get("event") or {}
+    if (payload.get("type") == "event_callback" and event.get("type") == "message"
+            and event.get("channel") == ctx.cfg.slack_channel
+            and not event.get("subtype") and not event.get("bot_id")):
+        with _lock:
+            new = commands.enqueue(ctx, event["ts"], event.get("user"), event.get("text", ""), "event")
+        if new:
+            background.add_task(_tick_from_event)
+    return {"ok": True}
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import html
 import re
+import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple, Union
 
 from . import admin, approvals, clerk, clock, db, intake, persona, protocol, registry
 from .app import Context
+from .gateway import SlackRateLimited
 
 _DURATION_WORDS = {"minute": "m", "minutes": "m", "min": "m", "hour": "h", "hours": "h", "hr": "h",
                    "day": "d", "days": "d", "week": "w", "weeks": "w"}
@@ -103,16 +105,50 @@ def execute(ctx: Context, text: str) -> Optional[str]:
     return None
 
 
-def process_slack(ctx: Context) -> int:
-    """Handle new owner messages in #dub since the stored cursor. Returns how many."""
+def enqueue(ctx: Context, ts: str, user: Optional[str], text: str, source: str) -> bool:
+    """Add an owner message to the inbox. Returns False if it was already there."""
+    cur = ctx.conn.execute(
+        "INSERT OR IGNORE INTO inbox(ts, user, text, source, received_at) VALUES (?, ?, ?, ?, ?)",
+        (ts, user, text, source, clock.iso(clock.real_now())))
     cursor = db.get_state(ctx.conn, "slack_cursor")
-    handled = 0
-    for msg in ctx.gw.slack.history(oldest=cursor):
-        db.set_state(ctx.conn, "slack_cursor", msg["ts"])  # never process a message twice
-        if msg.get("bot_id") or msg.get("subtype") or msg.get("user") != ctx.cfg.owner_slack_id:
+    if cursor is None or float(ts) > float(cursor):
+        db.set_state(ctx.conn, "slack_cursor", ts)  # polling never re-reads what events delivered
+    return cur.rowcount == 1
+
+
+def poll_slack(ctx: Context) -> int:
+    """Fallback path: read #dub history into the inbox. Slack limits Fly's bot to a few reads
+    a minute (M2 rehearsal), so this honours retry-after instead of hammering. -> new messages."""
+    backoff_until = float(db.get_state(ctx.conn, "slack_backoff_until", "0") or 0)
+    if time.time() < backoff_until:
+        return 0
+    try:
+        messages = ctx.gw.slack.history(oldest=db.get_state(ctx.conn, "slack_cursor"), limit=15)
+    except SlackRateLimited as e:
+        db.set_state(ctx.conn, "slack_backoff_until", str(time.time() + e.retry_after))
+        db.log_event(ctx.conn, clock.iso(ctx.now()), "slack_ratelimited", actor="system",
+                     detail={"retry_after": e.retry_after})
+        return 0
+    new = 0
+    for msg in messages:
+        if msg.get("bot_id") or msg.get("subtype"):
+            db.set_state(ctx.conn, "slack_cursor", max(msg["ts"], db.get_state(ctx.conn, "slack_cursor") or "0", key=float))
             continue
-        text = msg.get("text", "")
-        db.log_event(ctx.conn, clock.iso(ctx.now()), "owner_message", actor="owner", detail={"text": text[:500]})
+        new += int(enqueue(ctx, msg["ts"], msg.get("user"), msg.get("text", ""), "poll"))
+    return new
+
+
+def process_inbox(ctx: Context) -> int:
+    """Handle unprocessed owner messages in order. Returns how many were handled."""
+    rows = ctx.conn.execute("SELECT * FROM inbox WHERE processed = 0 ORDER BY CAST(ts AS REAL)").fetchall()
+    handled = 0
+    for row in rows:
+        ctx.conn.execute("UPDATE inbox SET processed = 1 WHERE ts = ?", (row["ts"],))  # never twice
+        if row["user"] != ctx.cfg.owner_slack_id:
+            continue
+        text = row["text"] or ""
+        db.log_event(ctx.conn, clock.iso(ctx.now()), "owner_message", actor="owner",
+                     detail={"text": text[:500], "via": row["source"]})
         try:
             reply = execute(ctx, text)
         except Exception as e:  # one bad instruction must not stop the Department
@@ -122,3 +158,9 @@ def process_slack(ctx: Context) -> int:
             ctx.gw.slack.post(reply)
         handled += 1
     return handled
+
+
+def process_slack(ctx: Context, poll: bool = True) -> int:
+    if poll:
+        poll_slack(ctx)
+    return process_inbox(ctx)

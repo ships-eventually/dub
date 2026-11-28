@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS ledger (
 );
 
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Owner messages waiting to be handled. Fed by Slack events (push) and by history
+-- polling (fallback); the ts primary key makes duplicates and Slack retries harmless.
+CREATE TABLE IF NOT EXISTS inbox (
+  ts          TEXT PRIMARY KEY,
+  user        TEXT,
+  text        TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  processed   INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

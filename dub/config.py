@@ -42,6 +42,7 @@ class Config:
     price_out: float = 0.0000005  # $ per output token ($0.50 / 1M)
     budget_usd: float = 0.03
     tick_key: str = ""
+    slack_signing_secret: str = ""
     fake: bool = False
     fake_fixture: Optional[Path] = None
 
@@ -72,6 +73,7 @@ class Config:
             price_out=float(env.get("DUB_PRICE_OUT", "0.0000005")),
             budget_usd=float(env.get("DUB_BUDGET_USD", "0.03")),
             tick_key=env.get("DUB_TICK_KEY", ""),
+            slack_signing_secret=env.get("DUB_SLACK_SIGNING_SECRET", ""),
             fake=env.get("DUB_FAKE", "0") == "1",
             fake_fixture=Path(fixture) if fixture else None,
         )
