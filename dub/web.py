@@ -34,13 +34,31 @@ _lock = threading.Lock()
 _ctx: Optional[Context] = None
 
 
+_ctx_inode: Optional[int] = None
+
+
+def _inode(path) -> Optional[int]:
+    try:
+        return path.stat().st_ino
+    except FileNotFoundError:
+        return None
+
+
 def context() -> Context:
-    global _ctx
+    """The process-wide Context. Safety net: if the database file is ever replaced (it
+    shouldn't be; demo-reset empties it in place), reopen instead of writing to a
+    deleted copy. That happened in rehearsal and a message vanished."""
+    global _ctx, _ctx_inode
+    if _ctx is not None and _inode(_ctx.cfg.db_path) != _ctx_inode:
+        # Don't close the old connection: SQLite would remove the -wal file by name,
+        # which may now belong to the new database.
+        _ctx = None
     if _ctx is None:
         cfg = Config.from_env()
         conn = db.connect(cfg.db_path)
         # The gateway is resolved lazily by build(); a status page view never needs it.
         _ctx = build(cfg, conn=conn)
+        _ctx_inode = _inode(cfg.db_path)
     return _ctx
 
 
@@ -73,10 +91,13 @@ def verify_slack(secret: str, timestamp: str, body: bytes, signature: str, now: 
     return hmac.compare_digest(expected, signature)
 
 
-def _tick_from_event() -> None:
-    ctx = context()
-    with sprite.keep_awake("dub-slack-event"), _lock:
-        engine.tick(ctx, poll=False)
+def _tick_from_event(hold_name: str) -> None:
+    try:
+        ctx = context()
+        with _lock:
+            engine.tick(ctx, poll_min_interval=commands.POLL_MIN_INTERVAL)
+    finally:
+        sprite.release(hold_name)
 
 
 @app.post("/slack/events")
@@ -97,7 +118,9 @@ async def slack_events(request: Request, background: BackgroundTasks,
         with _lock:
             new = commands.enqueue(ctx, event["ts"], event.get("user"), event.get("text", ""), "event")
         if new:
-            background.add_task(_tick_from_event)
+            hold_name = "dub-event-" + event["ts"].replace(".", "-")
+            sprite.hold(hold_name)  # before the 200 goes out: no gap for the Sprite to pause in
+            background.add_task(_tick_from_event, hold_name)
     return {"ok": True}
 
 

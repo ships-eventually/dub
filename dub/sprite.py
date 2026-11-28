@@ -41,3 +41,32 @@ def keep_awake(name: str = "dub-work", expire: str = "10m") -> Iterator[None]:
             except httpx.HTTPError:
                 pass
         client.close()
+
+
+def _client():
+    import httpx
+
+    return httpx.Client(transport=httpx.HTTPTransport(uds=API_SOCKET), base_url="http://sprite", timeout=5)
+
+
+def hold(name: str, expire: str = "10m") -> bool:
+    """Start holding the Sprite awake. Taken in the request handler *before* answering Slack:
+    rehearsal showed the Sprite can pause in the gap between the 200 and a background job
+    starting, so a hold taken inside the job comes too late."""
+    if not os.path.exists(API_SOCKET):
+        return False
+    try:
+        with _client() as c:
+            return c.put("/v1/tasks", json={"name": name, "expire": expire}).status_code < 300
+    except Exception:
+        return False
+
+
+def release(name: str) -> None:
+    if not os.path.exists(API_SOCKET):
+        return
+    try:
+        with _client() as c:
+            c.delete(f"/v1/tasks/{name}")
+    except Exception:
+        pass

@@ -108,22 +108,20 @@ def _demo_reset(cfg: Config, yes: bool) -> int:
     if not yes:
         print("This wipes the Department's database and closes its GitHub filings. Re-run with --yes.")
         return 1
-    # Always sweep GitHub, even if the DB is already gone: filings are found by marker.
+    # Always sweep GitHub, even if the DB is already empty: filings are found by marker.
     ctx = build(cfg)
     res = admin.demo_reset_github(ctx)
-    ctx.conn.close()
     print(f"Closed Department filings: {res.closed or 'none'}")
     print(f"Reopened issues the Department had closed: {res.reopened or 'none'}")
-    for suffix in ("", "-wal", "-shm"):
-        path = cfg.db_path.with_name(cfg.db_path.name + suffix)
-        if path.exists():
-            path.unlink()
+    # Empty in place: the web server keeps the same file open and sees the reset at once.
+    db.wipe(ctx.conn)
+    ctx.conn.close()
     if cfg.fake:
         for name in ("fake_github.json", "fake_slack.json"):
             path = cfg.home / name
             if path.exists():
                 path.unlink()
-    print(f"Database wiped: {cfg.db_path}. Run `python -m dub init` to reconvene.")
+    print(f"Database emptied: {cfg.db_path}. Run `python -m dub init` to reconvene.")
     return 0
 
 

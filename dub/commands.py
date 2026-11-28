@@ -107,21 +107,29 @@ def execute(ctx: Context, text: str) -> Optional[str]:
 
 def enqueue(ctx: Context, ts: str, user: Optional[str], text: str, source: str) -> bool:
     """Add an owner message to the inbox. Returns False if it was already there."""
+    # Events must NOT move the polling cursor: if Slack drops one delivery, the catch-up
+    # read has to start before it (rehearsal). Re-reading delivered messages is harmless:
+    # the inbox ignores a ts it already has.
     cur = ctx.conn.execute(
         "INSERT OR IGNORE INTO inbox(ts, user, text, source, received_at) VALUES (?, ?, ?, ?, ?)",
         (ts, user, text, source, clock.iso(clock.real_now())))
-    cursor = db.get_state(ctx.conn, "slack_cursor")
-    if cursor is None or float(ts) > float(cursor):
-        db.set_state(ctx.conn, "slack_cursor", ts)  # polling never re-reads what events delivered
     return cur.rowcount == 1
 
 
-def poll_slack(ctx: Context) -> int:
-    """Fallback path: read #dub history into the inbox. Slack limits Fly's bot to a few reads
-    a minute (M2 rehearsal), so this honours retry-after instead of hammering. -> new messages."""
+POLL_MIN_INTERVAL = 20.0  # seconds between catch-up reads (Slack allows only a few a minute)
+
+
+def poll_slack(ctx: Context, min_interval: float = 0.0) -> int:
+    """Catch-up path: read #dub history into the inbox. Slack limits Fly's bot to a few reads
+    a minute (M2 rehearsal), so this honours retry-after instead of hammering. Also catches
+    messages whose event Slack failed to deliver (rehearsal: one vanished while the Sprite
+    was dozing off). -> new messages."""
+    now = time.time()
     backoff_until = float(db.get_state(ctx.conn, "slack_backoff_until", "0") or 0)
-    if time.time() < backoff_until:
+    last_poll = float(db.get_state(ctx.conn, "slack_last_poll", "0") or 0)
+    if now < backoff_until or now - last_poll < min_interval:
         return 0
+    db.set_state(ctx.conn, "slack_last_poll", str(now))
     try:
         messages = ctx.gw.slack.history(oldest=db.get_state(ctx.conn, "slack_cursor"), limit=15)
     except SlackRateLimited as e:
@@ -131,10 +139,10 @@ def poll_slack(ctx: Context) -> int:
         return 0
     new = 0
     for msg in messages:
-        if msg.get("bot_id") or msg.get("subtype"):
-            db.set_state(ctx.conn, "slack_cursor", max(msg["ts"], db.get_state(ctx.conn, "slack_cursor") or "0", key=float))
-            continue
-        new += int(enqueue(ctx, msg["ts"], msg.get("user"), msg.get("text", ""), "poll"))
+        if not (msg.get("bot_id") or msg.get("subtype")):
+            new += int(enqueue(ctx, msg["ts"], msg.get("user"), msg.get("text", ""), "poll"))
+    if messages:
+        db.set_state(ctx.conn, "slack_cursor", max((m["ts"] for m in messages), key=float))
     return new
 
 
@@ -160,7 +168,7 @@ def process_inbox(ctx: Context) -> int:
     return handled
 
 
-def process_slack(ctx: Context, poll: bool = True) -> int:
+def process_slack(ctx: Context, poll: bool = True, min_interval: float = 0.0) -> int:
     if poll:
-        poll_slack(ctx)
+        poll_slack(ctx, min_interval)
     return process_inbox(ctx)

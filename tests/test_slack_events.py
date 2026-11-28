@@ -46,13 +46,25 @@ def test_rejects_bad_or_stale_signatures(ctx, monkeypatch):
     assert c.post("/slack/events", content=b"{}").status_code == 401
 
 
-def test_event_is_handled_without_polling_slack(ctx, monkeypatch):
+def test_event_is_handled_with_at_most_one_catch_up_read(ctx, monkeypatch):
     admin.init(ctx)
     c = client(ctx, monkeypatch)
-    raw, headers = signed(event("status"))
-    assert c.post("/slack/events", content=raw, headers=headers).status_code == 200
-    assert ctx.gw.slack.posted[-1].startswith("*STATUS OF THE DEPARTMENT*")
-    assert ctx.gw.slack.history_calls == 0  # the event path spends none of Slack's read allowance
+    for i in range(3):  # three quick messages
+        raw, headers = signed(event("status", ts=f"18000000{i:02d}.000100"))
+        assert c.post("/slack/events", content=raw, headers=headers).status_code == 200
+    assert sum(p.startswith("*STATUS OF THE DEPARTMENT*") for p in ctx.gw.slack.posted) == 3
+    assert ctx.gw.slack.history_calls == 1  # catch-up reads are throttled to one per 20 s
+
+
+def test_lost_event_is_caught_up_by_the_next_one(ctx, monkeypatch):
+    admin.init(ctx)
+    ctx.gw.slack.owner_says("away 14 days", OWNER_SLACK)  # Slack never delivered this event
+    ts = ctx.gw.slack.owner_says("status", OWNER_SLACK)
+    raw, headers = signed(event("status", ts=ts))
+    client(ctx, monkeypatch).post("/slack/events", content=raw, headers=headers)
+    posted = ctx.gw.slack.posted
+    assert any(p.startswith("*APPLICATION RECEIVED.*") for p in posted)  # the lost one, recovered
+    assert sum(p.startswith("*STATUS OF THE DEPARTMENT*") for p in posted) == 1
 
 
 def test_slack_retries_are_not_processed_twice(ctx, monkeypatch):

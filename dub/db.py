@@ -93,6 +93,24 @@ def connect_memory() -> sqlite3.Connection:
     return conn
 
 
+# Children before parents: approvals reference cases.
+TABLES = ("approvals", "ledger", "events", "inbox", "state", "cases")
+
+
+def wipe(conn: sqlite3.Connection) -> None:
+    """Empty every table in place, in one transaction. Used by demo-reset instead of deleting
+    the file, because a running web server holds the database open (rehearsal: deleting it
+    stranded a message)."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for table in TABLES:
+            conn.execute(f"DELETE FROM {table}")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
 def ensure_defaults(conn: sqlite3.Connection, defaults: Dict[str, str]) -> None:
     for key, value in defaults.items():
         conn.execute("INSERT OR IGNORE INTO state(key, value) VALUES (?, ?)", (key, value))

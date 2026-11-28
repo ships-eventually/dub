@@ -40,11 +40,12 @@ def _exclusive(ctx: Context) -> Iterator[None]:
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def tick(ctx: Context, poll: bool = True) -> TickResult:
-    """poll=False when a Slack event already delivered the message (don't spend Slack's read allowance)."""
+def tick(ctx: Context, poll: bool = True, poll_min_interval: float = 0.0) -> TickResult:
+    """Event-driven ticks pass poll_min_interval so their catch-up read of #dub (for any
+    event Slack failed to deliver) stays within Slack's small read allowance."""
     with _exclusive(ctx):
         result = TickResult()
-        result.messages = commands.process_slack(ctx, poll=poll)
+        result.messages = commands.process_slack(ctx, poll=poll, min_interval=poll_min_interval)
         result.lapsed = approvals.expire_stale(ctx)
         result.triaged = triage.run(ctx)
         result.protocol = protocol.evaluate(ctx)
