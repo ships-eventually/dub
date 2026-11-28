@@ -81,7 +81,7 @@ def test_ignores_bots_strangers_other_channels_and_edits(ctx, monkeypatch):
     c = client(ctx, monkeypatch)
     n = len(ctx.gw.slack.posted)
     for body in (event("status", user="U0STRANGER", ts="1800000000.1"),
-                 event("status", ts="1800000000.2", bot_id="B1"),
+                 event("status", user="U0DEPTBOT", ts="1800000000.2", bot_id="B1"),  # the Department itself
                  event("status", ts="1800000000.3", subtype="message_changed"),
                  {"type": "event_callback", "event": {"type": "message", "channel": "C0OTHER",
                                                       "user": OWNER_SLACK, "text": "status", "ts": "1800000000.4"}}):
@@ -110,3 +110,11 @@ def test_event_then_poll_does_not_duplicate(ctx, monkeypatch):
     client(ctx, monkeypatch).post("/slack/events", content=raw, headers=headers)
     engine.tick(ctx)  # a heartbeat poll later must not answer it again
     assert sum(p.startswith("*STATUS OF THE DEPARTMENT*") for p in ctx.gw.slack.posted) == 1
+
+
+def test_owner_message_sent_through_an_app_is_obeyed(ctx, monkeypatch):
+    """Slack (User) connector posts carry a bot_id but Management's user ID."""
+    admin.init(ctx)
+    raw, headers = signed(event("status", bot_id="BSPRITES"))
+    client(ctx, monkeypatch).post("/slack/events", content=raw, headers=headers)
+    assert ctx.gw.slack.posted[-1].startswith("*STATUS OF THE DEPARTMENT*")

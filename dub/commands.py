@@ -105,6 +105,13 @@ def execute(ctx: Context, text: str) -> Optional[str]:
     return None
 
 
+def from_owner(ctx: Context, msg: dict) -> bool:
+    """A new message written by Management. Messages Management sends through an app (the
+    Slack (User) connector, used to drive recorded demos) carry a bot_id but still have
+    Management's user ID; the Department's own posts come from its bot user, so they don't match."""
+    return not msg.get("subtype") and msg.get("user") == ctx.cfg.owner_slack_id
+
+
 def enqueue(ctx: Context, ts: str, user: Optional[str], text: str, source: str) -> bool:
     """Add an owner message to the inbox. Returns False if it was already there."""
     # Events must NOT move the polling cursor: if Slack drops one delivery, the catch-up
@@ -139,7 +146,7 @@ def poll_slack(ctx: Context, min_interval: float = 0.0) -> int:
         return 0
     new = 0
     for msg in messages:
-        if not (msg.get("bot_id") or msg.get("subtype")):
+        if from_owner(ctx, msg):
             new += int(enqueue(ctx, msg["ts"], msg.get("user"), msg.get("text", ""), "poll"))
     if messages:
         db.set_state(ctx.conn, "slack_cursor", max((m["ts"] for m in messages), key=float))

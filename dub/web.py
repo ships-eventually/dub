@@ -114,7 +114,7 @@ async def slack_events(request: Request, background: BackgroundTasks,
     event = payload.get("event") or {}
     if (payload.get("type") == "event_callback" and event.get("type") == "message"
             and event.get("channel") == ctx.cfg.slack_channel
-            and not event.get("subtype") and not event.get("bot_id")):
+            and commands.from_owner(ctx, event)):
         with _lock:
             new = commands.enqueue(ctx, event["ts"], event.get("user"), event.get("text", ""), "event")
         if new:
